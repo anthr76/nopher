@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/git-lfs/go-netrc/netrc"
+	"golang.org/x/mod/module"
 )
 
 const (
@@ -372,7 +373,7 @@ func (f *Fetcher) getModuleInfo(modulePath, version string) (*ModuleInfo, error)
 }
 
 // getModuleInfoFromGoList extracts module metadata from the version string.
-// For pseudo-versions (v0.0.0-timestamp-hash), extracts the embedded git commit hash.
+// For pseudo-versions (any form, e.g. v0.0.0-timestamp-hash or v1.2.4-0.timestamp-hash), extracts the embedded git commit hash.
 // For tagged versions (v1.2.3), constructs the git tag ref (refs/tags/v1.2.3).
 // Returns nil for non-GitHub modules.
 func (f *Fetcher) getModuleInfoFromGoList(modulePath, version string) (*ModuleInfo, error) {
@@ -419,11 +420,14 @@ func (f *Fetcher) getModuleInfoManual(modulePath, version string) (*ModuleInfo, 
 				Subdir: tagPrefix,
 			}
 
-			if strings.HasPrefix(version, "v0.0.0-") {
-				idx := strings.LastIndex(version, "-")
-				if idx != -1 && idx < len(version)-1 {
-					info.Origin.Hash = version[idx+1:]
+			// Pseudo-versions come in three forms (vX.0.0-ts-rev, vX.Y.Z-pre.0.ts-rev,
+			// vX.Y.(Z+1)-0.ts-rev); none of them names a tag, so pin the embedded commit.
+			if module.IsPseudoVersion(version) {
+				rev, err := module.PseudoVersionRev(version)
+				if err != nil {
+					return nil, fmt.Errorf("parsing pseudo-version %s: %w", version, err)
 				}
+				info.Origin.Hash = rev
 			} else {
 				tag := version
 				if tagPrefix != "" {

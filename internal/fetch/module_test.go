@@ -2,7 +2,6 @@ package fetch
 
 import (
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -123,23 +122,84 @@ func TestGetModuleInfoFromGoList(t *testing.T) {
 	}
 }
 
-func TestIsPseudoVersion(t *testing.T) {
+func TestGetModuleInfoManual(t *testing.T) {
 	tests := []struct {
-		version string
-		want    bool
+		name       string
+		modulePath string
+		version    string
+		wantRef    string
+		wantHash   string
+		wantURL    string
 	}{
-		{"v0.0.0-20231201120000-abcdef123456", true},
-		{"v1.2.3", false},
-		{"v1.0.0-alpha.1", false},
-		{"v2.0.0+incompatible", false},
-		{"v0.0.0-20191109021931-daa7c04131f5", true},
+		{
+			name:       "v0.0.0 pseudo-version pins commit",
+			modulePath: "github.com/example/repo",
+			version:    "v0.0.0-20231201120000-abcdef123456",
+			wantHash:   "abcdef123456",
+			wantURL:    "https://github.com/example/repo/archive/abcdef123456.zip",
+		},
+		{
+			name:       "pseudo-version after a release tag pins commit",
+			modulePath: "github.com/example/repo",
+			version:    "v1.1.2-0.20260921192925-7fe10db55c01",
+			wantHash:   "7fe10db55c01",
+			wantURL:    "https://github.com/example/repo/archive/7fe10db55c01.zip",
+		},
+		{
+			name:       "pseudo-version after a release tag with major suffix pins commit",
+			modulePath: "github.com/example/repo/v3",
+			version:    "v3.154.1-0.20261210215007-597f74500ea9",
+			wantHash:   "597f74500ea9",
+			wantURL:    "https://github.com/example/repo/archive/597f74500ea9.zip",
+		},
+		{
+			name:       "pseudo-version after a pre-release tag pins commit",
+			modulePath: "github.com/example/repo",
+			version:    "v1.2.3-rc.1.0.20231201120000-abcdef123456",
+			wantHash:   "abcdef123456",
+			wantURL:    "https://github.com/example/repo/archive/abcdef123456.zip",
+		},
+		{
+			name:       "incompatible pseudo-version pins commit",
+			modulePath: "github.com/example/repo",
+			version:    "v2.0.1-0.20231201120000-abcdef123456+incompatible",
+			wantHash:   "abcdef123456",
+			wantURL:    "https://github.com/example/repo/archive/abcdef123456.zip",
+		},
+		{
+			name:       "pre-release tag is a tag",
+			modulePath: "github.com/example/repo",
+			version:    "v1.0.0-alpha.1",
+			wantRef:    "refs/tags/v1.0.0-alpha.1",
+			wantURL:    "https://github.com/example/repo/archive/refs/tags/v1.0.0-alpha.1.zip",
+		},
+		{
+			name:       "release tag is a tag",
+			modulePath: "github.com/example/repo",
+			version:    "v1.2.3",
+			wantRef:    "refs/tags/v1.2.3",
+			wantURL:    "https://github.com/example/repo/archive/refs/tags/v1.2.3.zip",
+		},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.version, func(t *testing.T) {
-			got := strings.HasPrefix(tt.version, "v0.0.0-")
-			if got != tt.want {
-				t.Errorf("isPseudoVersion(%q) = %v, want %v", tt.version, got, tt.want)
+		t.Run(tt.name, func(t *testing.T) {
+			f := &Fetcher{}
+			info, err := f.getModuleInfoManual(tt.modulePath, tt.version)
+			if err != nil {
+				t.Fatalf("getModuleInfoManual() error = %v", err)
+			}
+			if info.Origin == nil {
+				t.Fatal("Origin is nil, want non-nil")
+			}
+			if info.Origin.Ref != tt.wantRef {
+				t.Errorf("Origin.Ref = %q, want %q", info.Origin.Ref, tt.wantRef)
+			}
+			if info.Origin.Hash != tt.wantHash {
+				t.Errorf("Origin.Hash = %q, want %q", info.Origin.Hash, tt.wantHash)
+			}
+			if got := f.buildGitHubArchiveURL(info); got != tt.wantURL {
+				t.Errorf("buildGitHubArchiveURL() = %q, want %q", got, tt.wantURL)
 			}
 		})
 	}
