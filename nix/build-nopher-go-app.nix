@@ -91,11 +91,17 @@ let
         # Local replacement - will be handled separately
         null
       else
-        fetchGoModule {
+        # Pass url/rev like regular modules; without them private
+        # replacements fall back to proxy.golang.org and 404.
+        fetchGoModule ({
           modulePath = info.new;
           version = info.version;
           hash = info.hash;
-        })
+        } // lib.optionalAttrs (info ? url) {
+          url = info.url;
+        } // lib.optionalAttrs (info ? rev) {
+          rev = info.rev;
+        }))
     (lockfileJson.replace or { });
 
   # Determine which module paths have children
